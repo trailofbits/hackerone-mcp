@@ -11,7 +11,9 @@ from inside your agent.
 | Tool | What it does |
 |---|---|
 | `get_report` | Fetch a single report by ID |
-| `create_report` | File a new vulnerability report against the configured program |
+| `create_report` | Import a known vulnerability into the configured program |
+| `query_reports` | Query paginated reports for the configured program with common filters, sort, and paging |
+| `list_scopes` | List structured scopes for the configured program with filters and paging |
 | `change_state` | Move a report between states (triaged, resolved, duplicate, …) |
 | `create_comment` | Add an internal or external comment |
 | `update_title` | Rename a report |
@@ -20,15 +22,24 @@ from inside your agent.
 | `escalate_report` / `remove_escalation` | Manage escalations |
 | `update_custom_field_values` | Set custom field values |
 
+`query_reports` and `list_scopes` always scope results to
+`HACKERONE_PROGRAM_HANDLE`; callers cannot override the program through tool
+arguments. `query_reports` supports inbox IDs, reporter, assignee, state,
+report ID, severity, created / submitted / triaged / closed / last-activity
+time windows, sorting, and pagination. `list_scopes` supports pagination plus
+created / updated / ID filters for structured scopes.
+
 ## Prerequisites
 
-1. **HackerOne API credentials** — from
-   [hackerone.com/users/api_tokens](https://hackerone.com/users/api_tokens).
+1. **HackerOne customer API credentials** — created from your HackerOne
+   organization or program settings.
    - You need an API username (the identifier shown next to the token, not your
      login name) and the token itself.
    - The token must be authorized for the program you want to operate on.
 2. **A program handle** — the team handle in the program URL
-   (`hackerone.com/<handle>`). For testing, create a free sandbox program at
+   (`hackerone.com/<handle>`). This is used for `create_report` and to scope
+   all `query_reports` and `list_scopes` results. For testing, create a free
+   sandbox program at
    [hackerone.com/teams/new/sandbox](https://hackerone.com/teams/new/sandbox).
 3. **[uv](https://docs.astral.sh/uv/getting-started/installation/)** installed
    locally (`brew install uv` on macOS).
@@ -74,6 +85,18 @@ After registering the server, ask your agent something like:
 
 > Get HackerOne report 12345 and summarize it.
 
+Or:
+
+> Import this known vulnerability into my configured HackerOne program with source `scanner`.
+
+Or:
+
+> List the first 10 triaged HackerOne reports in my configured program.
+
+Or:
+
+> List the first 25 structured scopes in my configured HackerOne program.
+
 Or, from a terminal, exercise the entry point directly:
 
 ```bash
@@ -82,6 +105,29 @@ HACKERONE_API_TOKEN=... \
 HACKERONE_PROGRAM_HANDLE=... \
 uvx --from git+ssh://git@github.com/trailofbits/hackerone-mcp.git hackerone-mcp --version
 ```
+
+## Live query_reports harness
+
+To exercise `query_reports` end-to-end against a real HackerOne program, use the
+included harness. It starts the local MCP server over stdio, checks that the
+`query_reports` tool is registered, verifies that the schema does not expose a
+caller-controlled `program` field, then calls the tool with the filters you
+specify.
+
+```bash
+HACKERONE_API_USERNAME=... \
+HACKERONE_API_TOKEN=... \
+HACKERONE_PROGRAM_HANDLE=... \
+uv run hackerone-mcp-query-reports-harness \
+  --state triaged \
+  --page-size 10 \
+  --min-results 1
+```
+
+Add `--raw` to print the full JSON payload. The harness supports the same
+curated filters as the MCP tool, including `--report-id`, `--reporter`,
+`--assignee`, `--severity`, `--inbox-id`, and the date-window flags such as
+`--created-after` and `--last-activity-before`.
 
 ## Local development
 

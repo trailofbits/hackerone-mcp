@@ -38,6 +38,7 @@ Issues = "https://github.com/trailofbits/hackerone-mcp/issues"
 
 [project.scripts]
 hackerone-mcp = "hackerone_mcp.server:main"
+hackerone-mcp-query-reports-harness = "hackerone_mcp.live_query_reports_harness:main"
 
 [build-system]
 requires = ["hatchling"]

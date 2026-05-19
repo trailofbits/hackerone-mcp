@@ -7,6 +7,7 @@ import json
 import os
 import ssl
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -61,6 +62,7 @@ class HackerOneClient:
         method: str,
         path: str,
         body: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Perform a request and return the decoded JSON body.
 
@@ -69,6 +71,9 @@ class HackerOneClient:
         exception. Network/transport failures still raise.
         """
         url = f"{self.base_url}{path}"
+        if params:
+            query = urllib.parse.urlencode(params, doseq=True)
+            url = f"{url}?{query}"
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method)
         req.add_header("Authorization", self._auth_header())
