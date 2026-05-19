@@ -11,7 +11,7 @@ from inside your agent.
 | Tool | What it does |
 |---|---|
 | `get_report` | Fetch a single report by ID |
-| `create_report` | File a new vulnerability report against the configured program |
+| `create_report` | Import a known vulnerability into the configured program |
 | `query_reports` | Query paginated reports for the configured program with common filters, sort, and paging |
 | `change_state` | Move a report between states (triaged, resolved, duplicate, …) |
 | `create_comment` | Add an internal or external comment |
@@ -29,8 +29,8 @@ pagination.
 
 ## Prerequisites
 
-1. **HackerOne API credentials** — from
-   [hackerone.com/users/api_tokens](https://hackerone.com/users/api_tokens).
+1. **HackerOne customer API credentials** — created from your HackerOne
+   organization or program settings.
    - You need an API username (the identifier shown next to the token, not your
      login name) and the token itself.
    - The token must be authorized for the program you want to operate on.
@@ -81,6 +81,10 @@ claude mcp add --transport stdio --scope user hackerone \
 After registering the server, ask your agent something like:
 
 > Get HackerOne report 12345 and summarize it.
+
+Or:
+
+> Import this known vulnerability into my configured HackerOne program with source `scanner`.
 
 Or:
 

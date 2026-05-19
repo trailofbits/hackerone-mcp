@@ -76,6 +76,12 @@ def _tool_error(detail: str, status: int = 400) -> dict[str, Any]:
     return {"error": {"status": status, "detail": detail}}
 
 
+def _coerce_int_like(value: Any) -> Any:
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    return value
+
+
 def _query_reports_schema() -> dict[str, Any]:
     return {
         "type": "object",
@@ -248,7 +254,7 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="create_report",
-            description="Submit a new vulnerability report to the program.",
+            description="Import a known vulnerability report into the configured program.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -268,10 +274,18 @@ async def list_tools() -> list[Tool]:
                     },
                     "impact": {
                         "type": "string",
-                        "description": "Impact description (optional).",
+                        "description": "Impact description.",
+                    },
+                    "source": {
+                        "type": "string",
+                        "description": "Source-system label for tracking. Defaults to 'api'.",
+                    },
+                    "structured_scope_id": {
+                        "type": "integer",
+                        "description": "Structured scope ID (optional).",
                     },
                 },
-                "required": ["title", "vulnerability_information"],
+                "required": ["title", "vulnerability_information", "impact"],
             },
         ),
         Tool(
@@ -294,25 +308,21 @@ async def list_tools() -> list[Tool]:
                     "report_id": {"type": "integer", "description": "The report ID."},
                     "state": {
                         "type": "string",
-                        "enum": [
-                            "new",
-                            "triaged",
-                            "needs-more-info",
-                            "resolved",
-                            "not-applicable",
-                            "informative",
-                            "duplicate",
-                            "spam",
-                        ],
+                        "enum": REPORT_STATE_VALUES,
                         "description": "Target state.",
                     },
                     "message": {
                         "type": "string",
                         "description": "Message to include with the state change (optional).",
                     },
-                    "duplicate_of_id": {
+                    "original_report_id": {
                         "type": "integer",
                         "description": "Original report ID if marking as duplicate (optional).",
+                    },
+                    "attachment_ids": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "description": "Attachment IDs to include with the state change (optional).",
                     },
                 },
                 "required": ["report_id", "state"],
@@ -360,6 +370,10 @@ async def list_tools() -> list[Tool]:
                         "type": "string",
                         "description": "External reference URL or identifier.",
                     },
+                    "message": {
+                        "type": "string",
+                        "description": "Internal message to include with the reference update (optional).",
+                    },
                 },
                 "required": ["report_id", "reference"],
             },
@@ -387,12 +401,12 @@ async def list_tools() -> list[Tool]:
                 "type": "object",
                 "properties": {
                     "report_id": {"type": "integer", "description": "The report ID."},
-                    "integration_name": {
+                    "integration_id": {
                         "type": "string",
-                        "description": "Name of the integration to escalate to (e.g. 'jira', 'servicenow').",
+                        "description": "Integration instance ID to escalate to.",
                     },
                 },
-                "required": ["report_id"],
+                "required": ["report_id", "integration_id"],
             },
         ),
         Tool(
@@ -431,13 +445,17 @@ def _dispatch(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         case "get_report":
             return client.request("GET", f"/reports/{arguments['report_id']}")
         case "create_report":
+            if not client.program_handle:
+                return _tool_error("HACKERONE_PROGRAM_HANDLE must be set to create reports.")
+
             attrs: dict[str, Any] = {
                 "title": arguments["title"],
                 "vulnerability_information": arguments["vulnerability_information"],
-                "source": "api",
+                "impact": arguments["impact"],
+                "source": arguments.get("source", "api"),
                 "team_handle": client.program_handle,
             }
-            for key in ("severity_rating", "weakness_id", "impact"):
+            for key in ("severity_rating", "weakness_id", "structured_scope_id"):
                 if key in arguments:
                     attrs[key] = arguments[key]
             return client.request(
@@ -452,7 +470,7 @@ def _dispatch(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             return client.request("GET", "/reports", params=params)
         case "change_state":
             attrs = {"state": arguments["state"]}
-            for key in ("message", "duplicate_of_id"):
+            for key in ("message", "original_report_id", "attachment_ids"):
                 if key in arguments:
                     attrs[key] = arguments[key]
             return client.request(
@@ -476,48 +494,53 @@ def _dispatch(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
                 {"data": {"type": "report", "attributes": {"title": arguments["title"]}}},
             )
         case "update_reference":
+            attrs = {"reference": arguments["reference"]}
+            if "message" in arguments:
+                attrs["message"] = arguments["message"]
             return client.request(
                 "POST",
                 f"/reports/{arguments['report_id']}/issue_tracker_reference_id",
                 {
                     "data": {
                         "type": "issue-tracker-reference-id",
-                        "attributes": {"reference": arguments["reference"]},
+                        "attributes": attrs,
                     }
                 },
             )
         case "update_cves":
             return client.request(
-                "PATCH",
-                f"/reports/{arguments['report_id']}",
+                "PUT",
+                f"/reports/{arguments['report_id']}/cves",
                 {
                     "data": {
-                        "type": "report",
+                        "type": "report-cves",
                         "attributes": {"cve_ids": arguments["cve_ids"]},
                     }
                 },
             )
         case "escalate_report":
-            body: dict[str, Any] = {"data": {"type": "escalation", "attributes": {}}}
-            if "integration_name" in arguments:
-                body["data"]["attributes"]["integration_name"] = arguments["integration_name"]
-            return client.request("POST", f"/reports/{arguments['report_id']}/escalations", body)
+            body = {"data": {"attributes": {"integration_id": arguments["integration_id"]}}}
+            return client.request("POST", f"/reports/{arguments['report_id']}/escalate", body)
         case "remove_escalation":
-            return client.request("DELETE", f"/reports/{arguments['report_id']}/escalations")
+            return client.request("DELETE", f"/reports/{arguments['report_id']}/escalate")
         case "update_custom_field_values":
-            custom_field_values = [
-                {"attribute_id": k, "value": v} for k, v in arguments["custom_fields"].items()
-            ]
-            return client.request(
-                "PATCH",
-                f"/reports/{arguments['report_id']}",
-                {
-                    "data": {
-                        "type": "report",
-                        "attributes": {"custom_field_values": custom_field_values},
-                    }
-                },
-            )
+            results = []
+            for attribute_id, value in arguments["custom_fields"].items():
+                results.append(
+                    client.request(
+                        "POST",
+                        f"/reports/{arguments['report_id']}/custom_field_values",
+                        {
+                            "data": {
+                                "attributes": {
+                                    "custom_field_attribute_id": _coerce_int_like(attribute_id),
+                                    "value": value,
+                                }
+                            }
+                        },
+                    )
+                )
+            return {"results": results}
         case _:
             return {"error": f"Unknown tool: {name}"}
 

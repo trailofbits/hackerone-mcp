@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -52,8 +51,11 @@ def test_create_report_attaches_team_handle(fake_client: MagicMock) -> None:
         {
             "title": "RCE in admin panel",
             "vulnerability_information": "details...",
+            "impact": "RCE on an internal system",
             "severity_rating": "high",
             "weakness_id": 89,
+            "structured_scope_id": 287,
+            "source": "nessus",
         },
     )
     method, path, body = fake_client.request.call_args.args
@@ -62,10 +64,35 @@ def test_create_report_attaches_team_handle(fake_client: MagicMock) -> None:
     attrs = body["data"]["attributes"]
     assert attrs["title"] == "RCE in admin panel"
     assert attrs["team_handle"] == "acme"
-    assert attrs["source"] == "api"
+    assert attrs["impact"] == "RCE on an internal system"
+    assert attrs["source"] == "nessus"
     assert attrs["severity_rating"] == "high"
     assert attrs["weakness_id"] == 89
-    assert "impact" not in attrs  # optional field omitted
+    assert attrs["structured_scope_id"] == 287
+
+
+def test_create_report_requires_program_handle(monkeypatch) -> None:
+    client = MagicMock()
+    client.program_handle = ""
+    client.request.return_value = {"ok": True}
+    monkeypatch.setattr(server_module, "_client", client)
+
+    result = _dispatch(
+        "create_report",
+        {
+            "title": "Imported finding",
+            "vulnerability_information": "details...",
+            "impact": "tracked impact",
+        },
+    )
+
+    assert result == {
+        "error": {
+            "status": 400,
+            "detail": "HACKERONE_PROGRAM_HANDLE must be set to create reports.",
+        }
+    }
+    client.request.assert_not_called()
 
 
 def test_query_reports_dispatch_injects_program_and_filters(fake_client: MagicMock) -> None:
@@ -142,12 +169,23 @@ def test_query_reports_rejects_invalid_page_size(fake_client: MagicMock) -> None
 def test_change_state_with_message(fake_client: MagicMock) -> None:
     _dispatch(
         "change_state",
-        {"report_id": 7, "state": "resolved", "message": "fixed in v2"},
+        {
+            "report_id": 7,
+            "state": "duplicate",
+            "message": "duplicate of #2",
+            "original_report_id": 2,
+            "attachment_ids": [12, 13],
+        },
     )
     method, path, body = fake_client.request.call_args.args
     assert method == "POST"
     assert path == "/reports/7/state_changes"
-    assert body["data"]["attributes"] == {"state": "resolved", "message": "fixed in v2"}
+    assert body["data"]["attributes"] == {
+        "state": "duplicate",
+        "message": "duplicate of #2",
+        "original_report_id": 2,
+        "attachment_ids": [12, 13],
+    }
 
 
 def test_create_comment_internal_flag(fake_client: MagicMock) -> None:
@@ -168,32 +206,44 @@ def test_create_comment_external_omits_flag(fake_client: MagicMock) -> None:
 def test_update_cves(fake_client: MagicMock) -> None:
     _dispatch("update_cves", {"report_id": 5, "cve_ids": ["CVE-2024-1234"]})
     method, path, body = fake_client.request.call_args.args
-    assert method == "PATCH"
-    assert path == "/reports/5"
+    assert method == "PUT"
+    assert path == "/reports/5/cves"
+    assert body["data"]["type"] == "report-cves"
     assert body["data"]["attributes"]["cve_ids"] == ["CVE-2024-1234"]
 
 
 def test_escalate_with_integration(fake_client: MagicMock) -> None:
-    _dispatch("escalate_report", {"report_id": 3, "integration_name": "jira"})
-    body = fake_client.request.call_args.args[2]
-    assert body["data"]["attributes"]["integration_name"] == "jira"
+    _dispatch("escalate_report", {"report_id": 3, "integration_id": "42"})
+    method, path, body = fake_client.request.call_args.args
+    assert method == "POST"
+    assert path == "/reports/3/escalate"
+    assert body["data"]["attributes"]["integration_id"] == "42"
 
 
 def test_remove_escalation(fake_client: MagicMock) -> None:
     _dispatch("remove_escalation", {"report_id": 3})
-    fake_client.request.assert_called_once_with("DELETE", "/reports/3/escalations")
+    fake_client.request.assert_called_once_with("DELETE", "/reports/3/escalate")
 
 
-def test_update_custom_fields_serializes_to_list(fake_client: MagicMock) -> None:
-    _dispatch(
+def test_update_custom_fields_posts_each_value(fake_client: MagicMock) -> None:
+    result = _dispatch(
         "update_custom_field_values",
-        {"report_id": 11, "custom_fields": {"env": "prod", "owner": "team-a"}},
+        {"report_id": 11, "custom_fields": {"123": "prod", "456": "team-a"}},
     )
-    body = fake_client.request.call_args.args[2]
-    values: list[dict[str, Any]] = body["data"]["attributes"]["custom_field_values"]
-    assert {"attribute_id": "env", "value": "prod"} in values
-    assert {"attribute_id": "owner", "value": "team-a"} in values
-    assert len(values) == 2
+    assert fake_client.request.call_count == 2
+    first_call = fake_client.request.call_args_list[0].args
+    second_call = fake_client.request.call_args_list[1].args
+    assert first_call == (
+        "POST",
+        "/reports/11/custom_field_values",
+        {"data": {"attributes": {"custom_field_attribute_id": 123, "value": "prod"}}},
+    )
+    assert second_call == (
+        "POST",
+        "/reports/11/custom_field_values",
+        {"data": {"attributes": {"custom_field_attribute_id": 456, "value": "team-a"}}},
+    )
+    assert result == {"results": [{"ok": True}, {"ok": True}]}
 
 
 def test_unknown_tool_returns_error(fake_client: MagicMock) -> None:
