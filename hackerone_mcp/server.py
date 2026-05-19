@@ -86,6 +86,87 @@ def _coerce_int_like(value: Any) -> Any:
     return value
 
 
+def _as_dict(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    return {}
+
+
+def _as_list(value: Any) -> list[Any]:
+    if isinstance(value, list):
+        return value
+    return []
+
+
+def _extract_report_custom_field_values(
+    report_response: dict[str, Any],
+    report_id: int,
+) -> dict[str, Any]:
+    if "error" in report_response:
+        return report_response
+
+    report = report_response.get("data")
+    if not isinstance(report, dict):
+        return _tool_error("HackerOne API returned a malformed report response.", status=502)
+
+    relationships = _as_dict(report.get("relationships"))
+    raw_custom_field_values = _as_list(
+        _as_dict(relationships.get("custom_field_values")).get("data")
+    )
+
+    custom_fields: list[dict[str, Any]] = []
+    values_by_attribute_id: dict[str, Any] = {}
+    values_by_label: dict[str, Any] = {}
+
+    for raw_value in raw_custom_field_values:
+        if not isinstance(raw_value, dict):
+            continue
+
+        value_attributes = _as_dict(raw_value.get("attributes"))
+        custom_field_attribute = _as_dict(
+            _as_dict(_as_dict(raw_value.get("relationships")).get("custom_field_attribute")).get(
+                "data"
+            )
+        )
+        attribute_attributes = _as_dict(custom_field_attribute.get("attributes"))
+
+        custom_field = {
+            "value_id": raw_value.get("id"),
+            "value": value_attributes.get("value"),
+            "value_created_at": value_attributes.get("created_at"),
+            "value_updated_at": value_attributes.get("updated_at"),
+            "attribute_id": custom_field_attribute.get("id"),
+            "attribute_label": attribute_attributes.get("label"),
+            "field_type": attribute_attributes.get("field_type"),
+            "internal": attribute_attributes.get("internal"),
+            "required": attribute_attributes.get("required"),
+            "helper_text": attribute_attributes.get("helper_text"),
+            "configuration": attribute_attributes.get("configuration"),
+            "checkbox_text": attribute_attributes.get("checkbox_text"),
+            "regex": attribute_attributes.get("regex"),
+            "error_message": attribute_attributes.get("error_message"),
+            "attribute_created_at": attribute_attributes.get("created_at"),
+            "attribute_updated_at": attribute_attributes.get("updated_at"),
+            "attribute_archived_at": attribute_attributes.get("archived_at"),
+        }
+        custom_fields.append(custom_field)
+
+        attribute_id = custom_field_attribute.get("id")
+        if attribute_id is not None:
+            values_by_attribute_id[str(attribute_id)] = value_attributes.get("value")
+
+        label = attribute_attributes.get("label")
+        if isinstance(label, str) and label:
+            values_by_label[label] = value_attributes.get("value")
+
+    return {
+        "report_id": report_id,
+        "custom_fields": custom_fields,
+        "values_by_attribute_id": values_by_attribute_id,
+        "values_by_label": values_by_label,
+    }
+
+
 def _query_reports_schema() -> dict[str, Any]:
     return {
         "type": "object",
@@ -368,6 +449,15 @@ async def list_tools() -> list[Tool]:
             },
         ),
         Tool(
+            name="get_report_custom_field_values",
+            description="Fetch normalized custom field values currently set on a single report.",
+            inputSchema={
+                "type": "object",
+                "properties": {"report_id": {"type": "integer", "description": "The report ID."}},
+                "required": ["report_id"],
+            },
+        ),
+        Tool(
             name="create_report",
             description="Import a known vulnerability report into the configured program.",
             inputSchema={
@@ -567,6 +657,9 @@ def _dispatch(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     match name:
         case "get_report":
             return client.request("GET", f"/reports/{arguments['report_id']}")
+        case "get_report_custom_field_values":
+            report_response = client.request("GET", f"/reports/{arguments['report_id']}")
+            return _extract_report_custom_field_values(report_response, arguments["report_id"])
         case "create_report":
             if not client.program_handle:
                 return _tool_error("HACKERONE_PROGRAM_HANDLE must be set to create reports.")

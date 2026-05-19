@@ -24,6 +24,7 @@ async def test_list_tools_returns_all_tools() -> None:
     names = {t.name for t in tools}
     expected = {
         "get_report",
+        "get_report_custom_field_values",
         "create_report",
         "query_reports",
         "list_scopes",
@@ -44,6 +45,97 @@ async def test_list_tools_returns_all_tools() -> None:
 def test_get_report_dispatch(fake_client: MagicMock) -> None:
     _dispatch("get_report", {"report_id": 42})
     fake_client.request.assert_called_once_with("GET", "/reports/42")
+
+
+def test_get_report_custom_field_values_dispatch_returns_normalized_values(
+    fake_client: MagicMock,
+) -> None:
+    fake_client.request.return_value = {
+        "data": {
+            "id": "42",
+            "relationships": {
+                "custom_field_values": {
+                    "data": [
+                        {
+                            "id": "1337",
+                            "type": "custom-field-value",
+                            "attributes": {
+                                "value": "Infrastructure",
+                                "created_at": "2016-02-02T04:05:06.000Z",
+                                "updated_at": "2016-02-02T04:05:06.000Z",
+                            },
+                            "relationships": {
+                                "custom_field_attribute": {
+                                    "data": {
+                                        "id": "287",
+                                        "type": "custom-field-attribute",
+                                        "attributes": {
+                                            "field_type": "List",
+                                            "label": "Product Squad",
+                                            "internal": False,
+                                            "required": False,
+                                            "error_message": None,
+                                            "helper_text": "Choose the owning squad.",
+                                            "configuration": "Infrastructure, Frontend, Backend",
+                                            "checkbox_text": None,
+                                            "regex": None,
+                                            "created_at": "2013-01-01T00:00:00.000Z",
+                                            "updated_at": "2013-01-01T00:00:00.000Z",
+                                            "archived_at": None,
+                                        },
+                                    }
+                                }
+                            },
+                        }
+                    ]
+                }
+            },
+        }
+    }
+
+    result = _dispatch("get_report_custom_field_values", {"report_id": 42})
+
+    fake_client.request.assert_called_once_with("GET", "/reports/42")
+    assert result == {
+        "report_id": 42,
+        "custom_fields": [
+            {
+                "value_id": "1337",
+                "value": "Infrastructure",
+                "value_created_at": "2016-02-02T04:05:06.000Z",
+                "value_updated_at": "2016-02-02T04:05:06.000Z",
+                "attribute_id": "287",
+                "attribute_label": "Product Squad",
+                "field_type": "List",
+                "internal": False,
+                "required": False,
+                "helper_text": "Choose the owning squad.",
+                "configuration": "Infrastructure, Frontend, Backend",
+                "checkbox_text": None,
+                "regex": None,
+                "error_message": None,
+                "attribute_created_at": "2013-01-01T00:00:00.000Z",
+                "attribute_updated_at": "2013-01-01T00:00:00.000Z",
+                "attribute_archived_at": None,
+            }
+        ],
+        "values_by_attribute_id": {"287": "Infrastructure"},
+        "values_by_label": {"Product Squad": "Infrastructure"},
+    }
+
+
+def test_get_report_custom_field_values_handles_missing_values(fake_client: MagicMock) -> None:
+    fake_client.request.return_value = {"data": {"id": "42", "relationships": {}}}
+
+    result = _dispatch("get_report_custom_field_values", {"report_id": 42})
+
+    fake_client.request.assert_called_once_with("GET", "/reports/42")
+    assert result == {
+        "report_id": 42,
+        "custom_fields": [],
+        "values_by_attribute_id": {},
+        "values_by_label": {},
+    }
 
 
 def test_create_report_attaches_team_handle(fake_client: MagicMock) -> None:

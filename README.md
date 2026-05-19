@@ -11,6 +11,7 @@ from inside your agent.
 | Tool | What it does |
 |---|---|
 | `get_report` | Fetch a single report by ID |
+| `get_report_custom_field_values` | Read the custom field values currently set on a single report |
 | `create_report` | Import a known vulnerability into the configured program |
 | `query_reports` | Query paginated reports for the configured program with common filters, sort, and paging |
 | `list_scopes` | List structured scopes for the configured program with filters and paging |
@@ -28,6 +29,8 @@ arguments. `query_reports` supports inbox IDs, reporter, assignee, state,
 report ID, severity, created / submitted / triaged / closed / last-activity
 time windows, sorting, and pagination. `list_scopes` supports pagination plus
 created / updated / ID filters for structured scopes.
+`get_report_custom_field_values` returns a normalized view of the custom fields
+that are currently set on a report, keyed both by attribute ID and by label.
 
 ## Prerequisites
 
@@ -84,6 +87,10 @@ claude mcp add --transport stdio --scope user hackerone \
 After registering the server, ask your agent something like:
 
 > Get HackerOne report 12345 and summarize it.
+
+Or:
+
+> Read the custom fields for HackerOne report 12345.
 
 Or:
 
