@@ -17,12 +17,221 @@ from hackerone_mcp.client import HackerOneClient
 server = Server("hackerone-mcp")
 _client: HackerOneClient | None = None
 
+REPORT_STATE_VALUES = [
+    "new",
+    "pending-program-review",
+    "triaged",
+    "needs-more-info",
+    "resolved",
+    "not-applicable",
+    "informative",
+    "duplicate",
+    "spam",
+    "retesting",
+]
+SEVERITY_VALUES = ["none", "low", "medium", "high", "critical"]
+QUERY_REPORT_SORT_FIELDS = {
+    "swag_awarded_at": "reports.swag_awarded_at",
+    "bounty_awarded_at": "reports.bounty_awarded_at",
+    "last_reporter_activity_at": "reports.last_reporter_activity_at",
+    "first_program_activity_at": "reports.first_program_activity_at",
+    "last_program_activity_at": "reports.last_program_activity_at",
+    "triaged_at": "reports.triaged_at",
+    "created_at": "reports.created_at",
+    "closed_at": "reports.closed_at",
+    "last_public_activity_at": "reports.last_public_activity_at",
+    "last_activity_at": "reports.last_activity_at",
+    "disclosed_at": "reports.disclosed_at",
+}
+QUERY_REPORT_ARRAY_FILTERS = {
+    "inbox_ids": "filter[inbox_ids][]",
+    "reporters": "filter[reporter][]",
+    "assignees": "filter[assignee][]",
+    "states": "filter[state][]",
+    "report_ids": "filter[id][]",
+    "severities": "filter[severity][]",
+}
+QUERY_REPORT_DATE_FILTERS = {
+    "created_after": "filter[created_at__gt]",
+    "created_before": "filter[created_at__lt]",
+    "submitted_after": "filter[submitted_at__gt]",
+    "submitted_before": "filter[submitted_at__lt]",
+    "triaged_after": "filter[triaged_at__gt]",
+    "triaged_before": "filter[triaged_at__lt]",
+    "closed_after": "filter[closed_at__gt]",
+    "closed_before": "filter[closed_at__lt]",
+    "last_activity_after": "filter[last_activity_at__gt]",
+    "last_activity_before": "filter[last_activity_at__lt]",
+}
+
 
 def _get_client() -> HackerOneClient:
     global _client
     if _client is None:
         _client = HackerOneClient()
     return _client
+
+
+def _tool_error(detail: str, status: int = 400) -> dict[str, Any]:
+    return {"error": {"status": status, "detail": detail}}
+
+
+def _query_reports_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {
+            "inbox_ids": {
+                "type": "array",
+                "items": {"type": "integer"},
+                "description": "Optional inbox IDs to narrow the query within the configured program.",
+            },
+            "reporters": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Reporter usernames to filter on.",
+            },
+            "assignees": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Assignee usernames, emails, or group names to filter on.",
+            },
+            "states": {
+                "type": "array",
+                "items": {"type": "string", "enum": REPORT_STATE_VALUES},
+                "description": "Current report states to include.",
+            },
+            "report_ids": {
+                "type": "array",
+                "items": {"type": "integer"},
+                "description": "Specific report IDs to fetch.",
+            },
+            "severities": {
+                "type": "array",
+                "items": {"type": "string", "enum": SEVERITY_VALUES},
+                "description": "Severity ratings to filter on.",
+            },
+            "created_after": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Only include reports created after this timestamp.",
+            },
+            "created_before": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Only include reports created before this timestamp.",
+            },
+            "submitted_after": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Only include reports submitted after this timestamp.",
+            },
+            "submitted_before": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Only include reports submitted before this timestamp.",
+            },
+            "triaged_after": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Only include reports triaged after this timestamp.",
+            },
+            "triaged_before": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Only include reports triaged before this timestamp.",
+            },
+            "closed_after": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Only include reports closed after this timestamp.",
+            },
+            "closed_before": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Only include reports closed before this timestamp.",
+            },
+            "last_activity_after": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Only include reports with activity after this timestamp.",
+            },
+            "last_activity_before": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Only include reports with activity before this timestamp.",
+            },
+            "sort_by": {
+                "type": "string",
+                "enum": list(QUERY_REPORT_SORT_FIELDS),
+                "description": "Field to sort the report list by.",
+            },
+            "sort_order": {
+                "type": "string",
+                "enum": ["asc", "desc"],
+                "description": "Sort direction. Defaults to asc.",
+            },
+            "page_number": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Page number to fetch.",
+            },
+            "page_size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "description": "Number of reports per page (1-100).",
+            },
+        },
+        "additionalProperties": False,
+    }
+
+
+def _build_query_reports_params(
+    client: HackerOneClient,
+    arguments: dict[str, Any],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    if not client.program_handle:
+        return None, _tool_error("HACKERONE_PROGRAM_HANDLE must be set to query reports.")
+
+    params: dict[str, Any] = {"filter[program][]": [client.program_handle]}
+
+    for arg_name, query_name in QUERY_REPORT_ARRAY_FILTERS.items():
+        values = arguments.get(arg_name)
+        if values:
+            params[query_name] = values
+
+    for arg_name, query_name in QUERY_REPORT_DATE_FILTERS.items():
+        value = arguments.get(arg_name)
+        if value is not None:
+            params[query_name] = value
+
+    page_number = arguments.get("page_number")
+    if page_number is not None:
+        if page_number < 1:
+            return None, _tool_error("page_number must be greater than or equal to 1.")
+        params["page[number]"] = page_number
+
+    page_size = arguments.get("page_size")
+    if page_size is not None:
+        if not 1 <= page_size <= 100:
+            return None, _tool_error("page_size must be between 1 and 100.")
+        params["page[size]"] = page_size
+
+    sort_by = arguments.get("sort_by")
+    sort_order = arguments.get("sort_order")
+    if sort_order is not None and sort_by is None:
+        return None, _tool_error("sort_order requires sort_by.")
+
+    if sort_by is not None:
+        sort_value = QUERY_REPORT_SORT_FIELDS.get(sort_by)
+        if sort_value is None:
+            valid_fields = ", ".join(sorted(QUERY_REPORT_SORT_FIELDS))
+            return None, _tool_error(f"sort_by must be one of: {valid_fields}.")
+        if sort_order not in (None, "asc", "desc"):
+            return None, _tool_error("sort_order must be 'asc' or 'desc'.")
+        params["sort"] = f"-{sort_value}" if sort_order == "desc" else sort_value
+
+    return params, None
 
 
 @server.list_tools()
@@ -64,6 +273,14 @@ async def list_tools() -> list[Tool]:
                 },
                 "required": ["title", "vulnerability_information"],
             },
+        ),
+        Tool(
+            name="query_reports",
+            description=(
+                "Query paginated HackerOne reports for the configured program "
+                "using common filters, sort, and pagination."
+            ),
+            inputSchema=_query_reports_schema(),
         ),
         Tool(
             name="change_state",
@@ -228,6 +445,11 @@ def _dispatch(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
                 "/reports",
                 {"data": {"type": "report", "attributes": attrs}},
             )
+        case "query_reports":
+            params, error = _build_query_reports_params(client, arguments)
+            if error is not None:
+                return error
+            return client.request("GET", "/reports", params=params)
         case "change_state":
             attrs = {"state": arguments["state"]}
             for key in ("message", "duplicate_of_id"):

@@ -26,6 +26,7 @@ async def test_list_tools_returns_all_tools() -> None:
     expected = {
         "get_report",
         "create_report",
+        "query_reports",
         "change_state",
         "create_comment",
         "update_title",
@@ -65,6 +66,77 @@ def test_create_report_attaches_team_handle(fake_client: MagicMock) -> None:
     assert attrs["severity_rating"] == "high"
     assert attrs["weakness_id"] == 89
     assert "impact" not in attrs  # optional field omitted
+
+
+def test_query_reports_dispatch_injects_program_and_filters(fake_client: MagicMock) -> None:
+    _dispatch(
+        "query_reports",
+        {
+            "inbox_ids": [13, 79],
+            "reporters": ["alice"],
+            "assignees": ["team-security"],
+            "states": ["triaged", "resolved"],
+            "report_ids": [7, 9],
+            "severities": ["high"],
+            "created_after": "2026-01-01T00:00:00Z",
+            "closed_before": "2026-03-01T00:00:00Z",
+            "sort_by": "created_at",
+            "sort_order": "desc",
+            "page_number": 2,
+            "page_size": 50,
+        },
+    )
+    fake_client.request.assert_called_once_with(
+        "GET",
+        "/reports",
+        params={
+            "filter[program][]": ["acme"],
+            "filter[inbox_ids][]": [13, 79],
+            "filter[reporter][]": ["alice"],
+            "filter[assignee][]": ["team-security"],
+            "filter[state][]": ["triaged", "resolved"],
+            "filter[id][]": [7, 9],
+            "filter[severity][]": ["high"],
+            "filter[created_at__gt]": "2026-01-01T00:00:00Z",
+            "filter[closed_at__lt]": "2026-03-01T00:00:00Z",
+            "sort": "-reports.created_at",
+            "page[number]": 2,
+            "page[size]": 50,
+        },
+    )
+
+
+async def test_query_reports_schema_does_not_expose_program() -> None:
+    tools = await list_tools()
+    query_tool = next(tool for tool in tools if tool.name == "query_reports")
+    assert "program" not in query_tool.inputSchema["properties"]
+    assert "programs" not in query_tool.inputSchema["properties"]
+    assert query_tool.inputSchema["additionalProperties"] is False
+
+
+def test_query_reports_requires_program_handle(monkeypatch) -> None:
+    client = MagicMock()
+    client.program_handle = ""
+    client.request.return_value = {"ok": True}
+    monkeypatch.setattr(server_module, "_client", client)
+
+    result = _dispatch("query_reports", {})
+
+    assert result == {
+        "error": {
+            "status": 400,
+            "detail": "HACKERONE_PROGRAM_HANDLE must be set to query reports.",
+        }
+    }
+    client.request.assert_not_called()
+
+
+def test_query_reports_rejects_invalid_page_size(fake_client: MagicMock) -> None:
+    result = _dispatch("query_reports", {"page_size": 101})
+    assert result == {
+        "error": {"status": 400, "detail": "page_size must be between 1 and 100."}
+    }
+    fake_client.request.assert_not_called()
 
 
 def test_change_state_with_message(fake_client: MagicMock) -> None:

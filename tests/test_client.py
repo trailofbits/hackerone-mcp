@@ -9,6 +9,7 @@ import json
 import urllib.error
 from typing import Any
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlparse
 
 from hackerone_mcp.client import HackerOneClient
 
@@ -77,6 +78,36 @@ def test_http_error_returns_structured_error() -> None:
             "detail": '{"errors":[{"detail":"not found"}]}',
         }
     }
+
+
+def test_get_request_serializes_query_params_without_body() -> None:
+    client = HackerOneClient(username="u", token="t", program_handle="p")
+    response = _mock_urlopen_response({"data": []})
+
+    with patch("urllib.request.urlopen", return_value=response) as mock_open:
+        result = client.request(
+            "GET",
+            "/reports",
+            params={
+                "filter[program][]": ["acme"],
+                "filter[state][]": ["triaged", "resolved"],
+                "sort": "-reports.created_at",
+                "page[number]": 2,
+                "page[size]": 50,
+            },
+        )
+
+    assert result == {"data": []}
+    sent_req = mock_open.call_args.args[0]
+    parsed_url = urlparse(sent_req.full_url)
+    query = parse_qs(parsed_url.query)
+    assert parsed_url.path == "/v1/reports"
+    assert query["filter[program][]"] == ["acme"]
+    assert query["filter[state][]"] == ["triaged", "resolved"]
+    assert query["sort"] == ["-reports.created_at"]
+    assert query["page[number]"] == ["2"]
+    assert query["page[size]"] == ["50"]
+    assert sent_req.data is None
 
 
 def test_env_defaults(monkeypatch) -> None:
