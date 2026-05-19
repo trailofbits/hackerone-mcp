@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 
@@ -26,6 +26,7 @@ async def test_list_tools_returns_all_tools() -> None:
         "get_report",
         "create_report",
         "query_reports",
+        "list_scopes",
         "change_state",
         "create_comment",
         "update_title",
@@ -160,9 +161,101 @@ def test_query_reports_requires_program_handle(monkeypatch) -> None:
 
 def test_query_reports_rejects_invalid_page_size(fake_client: MagicMock) -> None:
     result = _dispatch("query_reports", {"page_size": 101})
+    assert result == {"error": {"status": 400, "detail": "page_size must be between 1 and 100."}}
+    fake_client.request.assert_not_called()
+
+
+def test_list_scopes_dispatch_resolves_program_id_and_filters(fake_client: MagicMock) -> None:
+    scopes_response = {"data": [{"id": "57", "type": "structured-scope"}], "links": {}}
+    fake_client.request.side_effect = [
+        {
+            "data": [
+                {"id": "11", "attributes": {"handle": "other-program"}},
+                {"id": "12", "attributes": {"handle": "acme"}},
+            ],
+            "links": {},
+        },
+        scopes_response,
+    ]
+
+    result = _dispatch(
+        "list_scopes",
+        {
+            "scope_id_gt": 20,
+            "created_after": "2026-01-01T00:00:00Z",
+            "updated_after": "2026-02-01T00:00:00Z",
+            "page_number": 2,
+            "page_size": 50,
+        },
+    )
+
+    assert fake_client.request.call_args_list == [
+        call("GET", "/me/programs", params={"page[number]": 1, "page[size]": 100}),
+        call(
+            "GET",
+            "/programs/12/structured_scopes",
+            params={
+                "filter[id__gt]": 20,
+                "filter[created_at__gt]": "2026-01-01T00:00:00Z",
+                "filter[updated_at__gt]": "2026-02-01T00:00:00Z",
+                "page[number]": 2,
+                "page[size]": 50,
+            },
+        ),
+    ]
+    assert result == scopes_response
+
+
+async def test_list_scopes_schema_does_not_expose_program() -> None:
+    tools = await list_tools()
+    scopes_tool = next(tool for tool in tools if tool.name == "list_scopes")
+    assert "program" not in scopes_tool.inputSchema["properties"]
+    assert "programs" not in scopes_tool.inputSchema["properties"]
+    assert "program_handle" not in scopes_tool.inputSchema["properties"]
+    assert scopes_tool.inputSchema["additionalProperties"] is False
+
+
+def test_list_scopes_requires_program_handle(monkeypatch) -> None:
+    client = MagicMock()
+    client.program_handle = ""
+    client.request.return_value = {"ok": True}
+    monkeypatch.setattr(server_module, "_client", client)
+
+    result = _dispatch("list_scopes", {})
+
     assert result == {
-        "error": {"status": 400, "detail": "page_size must be between 1 and 100."}
+        "error": {
+            "status": 400,
+            "detail": "HACKERONE_PROGRAM_HANDLE must be set to list scopes.",
+        }
     }
+    client.request.assert_not_called()
+
+
+def test_list_scopes_returns_not_found_if_handle_is_missing(fake_client: MagicMock) -> None:
+    fake_client.request.return_value = {
+        "data": [{"id": "11", "attributes": {"handle": "other-program"}}],
+        "links": {},
+    }
+
+    result = _dispatch("list_scopes", {})
+
+    assert result == {
+        "error": {
+            "status": 404,
+            "detail": "HACKERONE_PROGRAM_HANDLE 'acme' was not found in /me/programs.",
+        }
+    }
+    fake_client.request.assert_called_once_with(
+        "GET",
+        "/me/programs",
+        params={"page[number]": 1, "page[size]": 100},
+    )
+
+
+def test_list_scopes_rejects_invalid_page_size(fake_client: MagicMock) -> None:
+    result = _dispatch("list_scopes", {"page_size": 101})
+    assert result == {"error": {"status": 400, "detail": "page_size must be between 1 and 100."}}
     fake_client.request.assert_not_called()
 
 

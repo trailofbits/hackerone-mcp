@@ -106,14 +106,30 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         help="Filter by inbox ID. May be supplied more than once.",
     )
-    parser.add_argument("--created-after", help="Only include reports created after this RFC3339 timestamp.")
-    parser.add_argument("--created-before", help="Only include reports created before this RFC3339 timestamp.")
-    parser.add_argument("--submitted-after", help="Only include reports submitted after this RFC3339 timestamp.")
-    parser.add_argument("--submitted-before", help="Only include reports submitted before this RFC3339 timestamp.")
-    parser.add_argument("--triaged-after", help="Only include reports triaged after this RFC3339 timestamp.")
-    parser.add_argument("--triaged-before", help="Only include reports triaged before this RFC3339 timestamp.")
-    parser.add_argument("--closed-after", help="Only include reports closed after this RFC3339 timestamp.")
-    parser.add_argument("--closed-before", help="Only include reports closed before this RFC3339 timestamp.")
+    parser.add_argument(
+        "--created-after", help="Only include reports created after this RFC3339 timestamp."
+    )
+    parser.add_argument(
+        "--created-before", help="Only include reports created before this RFC3339 timestamp."
+    )
+    parser.add_argument(
+        "--submitted-after", help="Only include reports submitted after this RFC3339 timestamp."
+    )
+    parser.add_argument(
+        "--submitted-before", help="Only include reports submitted before this RFC3339 timestamp."
+    )
+    parser.add_argument(
+        "--triaged-after", help="Only include reports triaged after this RFC3339 timestamp."
+    )
+    parser.add_argument(
+        "--triaged-before", help="Only include reports triaged before this RFC3339 timestamp."
+    )
+    parser.add_argument(
+        "--closed-after", help="Only include reports closed after this RFC3339 timestamp."
+    )
+    parser.add_argument(
+        "--closed-before", help="Only include reports closed before this RFC3339 timestamp."
+    )
     parser.add_argument(
         "--last-activity-after",
         help="Only include reports with activity after this RFC3339 timestamp.",
@@ -206,7 +222,9 @@ def validate_query_reports_tool(tool: types.Tool) -> None:
     forbidden = {"program", "programs"} & set(properties)
     if forbidden:
         forbidden_list = ", ".join(sorted(forbidden))
-        raise ValueError(f"query_reports unexpectedly exposes caller-controlled program fields: {forbidden_list}")
+        raise ValueError(
+            f"query_reports unexpectedly exposes caller-controlled program fields: {forbidden_list}"
+        )
 
 
 def parse_call_tool_payload(result: types.CallToolResult) -> dict[str, Any]:

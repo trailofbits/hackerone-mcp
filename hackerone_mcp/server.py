@@ -63,6 +63,10 @@ QUERY_REPORT_DATE_FILTERS = {
     "last_activity_after": "filter[last_activity_at__gt]",
     "last_activity_before": "filter[last_activity_at__lt]",
 }
+LIST_SCOPES_DATE_FILTERS = {
+    "created_after": "filter[created_at__gt]",
+    "updated_after": "filter[updated_at__gt]",
+}
 
 
 def _get_client() -> HackerOneClient:
@@ -192,6 +196,41 @@ def _query_reports_schema() -> dict[str, Any]:
     }
 
 
+def _list_scopes_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {
+            "scope_id_gt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Only include scopes with IDs greater than this value.",
+            },
+            "created_after": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Only include scopes created after this timestamp.",
+            },
+            "updated_after": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Only include scopes updated after this timestamp.",
+            },
+            "page_number": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Page number to fetch.",
+            },
+            "page_size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "description": "Number of scopes per page (1-100).",
+            },
+        },
+        "additionalProperties": False,
+    }
+
+
 def _build_query_reports_params(
     client: HackerOneClient,
     arguments: dict[str, Any],
@@ -238,6 +277,82 @@ def _build_query_reports_params(
         params["sort"] = f"-{sort_value}" if sort_order == "desc" else sort_value
 
     return params, None
+
+
+def _build_list_scopes_params(
+    arguments: dict[str, Any],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    params: dict[str, Any] = {}
+
+    scope_id_gt = arguments.get("scope_id_gt")
+    if scope_id_gt is not None:
+        if scope_id_gt < 0:
+            return None, _tool_error("scope_id_gt must be greater than or equal to 0.")
+        params["filter[id__gt]"] = scope_id_gt
+
+    for arg_name, query_name in LIST_SCOPES_DATE_FILTERS.items():
+        value = arguments.get(arg_name)
+        if value is not None:
+            params[query_name] = value
+
+    page_number = arguments.get("page_number")
+    if page_number is not None:
+        if page_number < 1:
+            return None, _tool_error("page_number must be greater than or equal to 1.")
+        params["page[number]"] = page_number
+
+    page_size = arguments.get("page_size")
+    if page_size is not None:
+        if not 1 <= page_size <= 100:
+            return None, _tool_error("page_size must be between 1 and 100.")
+        params["page[size]"] = page_size
+
+    return params, None
+
+
+def _resolve_program_id(client: HackerOneClient) -> tuple[str | None, dict[str, Any] | None]:
+    if not client.program_handle:
+        return None, _tool_error("HACKERONE_PROGRAM_HANDLE must be set to list scopes.")
+
+    cached_program_id = vars(client).get("_program_id_cache")
+    cached_program_handle = vars(client).get("_program_id_cache_handle")
+    if cached_program_id is not None and cached_program_handle == client.program_handle:
+        return cached_program_id, None
+
+    page_number = 1
+    while True:
+        response = client.request(
+            "GET",
+            "/me/programs",
+            params={"page[number]": page_number, "page[size]": 100},
+        )
+        if "error" in response:
+            return None, response
+
+        programs = response.get("data", [])
+        for program in programs:
+            if program.get("attributes", {}).get("handle") == client.program_handle:
+                program_id = program.get("id")
+                if program_id is None:
+                    return None, _tool_error(
+                        f"HACKERONE_PROGRAM_HANDLE '{client.program_handle}' matched a program without an ID.",
+                        status=502,
+                    )
+
+                program_id_str = str(program_id)
+                client._program_id_cache = program_id_str
+                client._program_id_cache_handle = client.program_handle
+                return program_id_str, None
+
+        if not response.get("links", {}).get("next"):
+            break
+
+        page_number += 1
+
+    return None, _tool_error(
+        f"HACKERONE_PROGRAM_HANDLE '{client.program_handle}' was not found in /me/programs.",
+        status=404,
+    )
 
 
 @server.list_tools()
@@ -295,6 +410,14 @@ async def list_tools() -> list[Tool]:
                 "using common filters, sort, and pagination."
             ),
             inputSchema=_query_reports_schema(),
+        ),
+        Tool(
+            name="list_scopes",
+            description=(
+                "List structured scopes for the configured program "
+                "using common filters and pagination."
+            ),
+            inputSchema=_list_scopes_schema(),
         ),
         Tool(
             name="change_state",
@@ -468,6 +591,14 @@ def _dispatch(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             if error is not None:
                 return error
             return client.request("GET", "/reports", params=params)
+        case "list_scopes":
+            params, error = _build_list_scopes_params(arguments)
+            if error is not None:
+                return error
+            program_id, error = _resolve_program_id(client)
+            if error is not None:
+                return error
+            return client.request("GET", f"/programs/{program_id}/structured_scopes", params=params)
         case "change_state":
             attrs = {"state": arguments["state"]}
             for key in ("message", "original_report_id", "attachment_ids"):

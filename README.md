@@ -13,6 +13,7 @@ from inside your agent.
 | `get_report` | Fetch a single report by ID |
 | `create_report` | Import a known vulnerability into the configured program |
 | `query_reports` | Query paginated reports for the configured program with common filters, sort, and paging |
+| `list_scopes` | List structured scopes for the configured program with filters and paging |
 | `change_state` | Move a report between states (triaged, resolved, duplicate, …) |
 | `create_comment` | Add an internal or external comment |
 | `update_title` | Rename a report |
@@ -21,11 +22,12 @@ from inside your agent.
 | `escalate_report` / `remove_escalation` | Manage escalations |
 | `update_custom_field_values` | Set custom field values |
 
-`query_reports` always scopes results to `HACKERONE_PROGRAM_HANDLE`; callers
-cannot override the program through tool arguments. The initial query surface
-includes inbox IDs, reporter, assignee, state, report ID, severity, created /
-submitted / triaged / closed / last-activity time windows, sorting, and
-pagination.
+`query_reports` and `list_scopes` always scope results to
+`HACKERONE_PROGRAM_HANDLE`; callers cannot override the program through tool
+arguments. `query_reports` supports inbox IDs, reporter, assignee, state,
+report ID, severity, created / submitted / triaged / closed / last-activity
+time windows, sorting, and pagination. `list_scopes` supports pagination plus
+created / updated / ID filters for structured scopes.
 
 ## Prerequisites
 
@@ -36,7 +38,8 @@ pagination.
    - The token must be authorized for the program you want to operate on.
 2. **A program handle** — the team handle in the program URL
    (`hackerone.com/<handle>`). This is used for `create_report` and to scope
-   all `query_reports` results. For testing, create a free sandbox program at
+   all `query_reports` and `list_scopes` results. For testing, create a free
+   sandbox program at
    [hackerone.com/teams/new/sandbox](https://hackerone.com/teams/new/sandbox).
 3. **[uv](https://docs.astral.sh/uv/getting-started/installation/)** installed
    locally (`brew install uv` on macOS).
@@ -89,6 +92,10 @@ Or:
 Or:
 
 > List the first 10 triaged HackerOne reports in my configured program.
+
+Or:
+
+> List the first 25 structured scopes in my configured HackerOne program.
 
 Or, from a terminal, exercise the entry point directly:
 
