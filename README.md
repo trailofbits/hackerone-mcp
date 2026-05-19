@@ -1,0 +1,109 @@
+# HackerOne MCP Server
+
+A [Model Context Protocol](https://modelcontextprotocol.io) server that exposes
+[HackerOne](https://docs.hackerone.com/en/articles/8404400-hackerone-api)'s
+report-management API as MCP tools. Drop it into Codex, Claude Code, or any
+other MCP-compatible client to triage, comment on, and update HackerOne reports
+from inside your agent.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `get_report` | Fetch a single report by ID |
+| `create_report` | File a new vulnerability report against the configured program |
+| `change_state` | Move a report between states (triaged, resolved, duplicate, …) |
+| `create_comment` | Add an internal or external comment |
+| `update_title` | Rename a report |
+| `update_reference` | Set the issue-tracker reference (e.g. Jira URL) |
+| `update_cves` | Attach CVE IDs |
+| `escalate_report` / `remove_escalation` | Manage escalations |
+| `update_custom_field_values` | Set custom field values |
+
+## Prerequisites
+
+1. **HackerOne API credentials** — from
+   [hackerone.com/users/api_tokens](https://hackerone.com/users/api_tokens).
+   - You need an API username (the identifier shown next to the token, not your
+     login name) and the token itself.
+   - The token must be authorized for the program you want to operate on.
+2. **A program handle** — the team handle in the program URL
+   (`hackerone.com/<handle>`). For testing, create a free sandbox program at
+   [hackerone.com/teams/new/sandbox](https://hackerone.com/teams/new/sandbox).
+3. **[uv](https://docs.astral.sh/uv/getting-started/installation/)** installed
+   locally (`brew install uv` on macOS).
+
+## Install
+
+The server runs straight from the repo via `uvx`; nothing to clone or build.
+
+### Codex CLI
+
+```bash
+codex mcp add hackerone \
+  --env HACKERONE_API_USERNAME=your-api-username \
+  --env HACKERONE_API_TOKEN=your-api-token \
+  --env HACKERONE_PROGRAM_HANDLE=your-program-handle \
+  -- uvx --from git+ssh://git@github.com/trailofbits/hackerone-mcp.git hackerone-mcp
+```
+
+### Claude Code
+
+```bash
+claude mcp add --transport stdio --scope user hackerone \
+  --env HACKERONE_API_USERNAME=your-api-username \
+  --env HACKERONE_API_TOKEN=your-api-token \
+  --env HACKERONE_PROGRAM_HANDLE=your-program-handle \
+  -- uvx --from git+ssh://git@github.com/trailofbits/hackerone-mcp.git hackerone-mcp
+```
+
+### Notes on the install command
+
+- This repo has **Internal** visibility, so `uvx` needs authenticated access to
+  GitHub. The commands above use `git+ssh://` and assume you have an SSH key
+  registered with your GitHub account. To use HTTPS instead, replace the URL
+  with `git+https://<your-pat>@github.com/trailofbits/hackerone-mcp.git`.
+- If `uvx` isn't on your client's `PATH` (common with GUI clients like Cursor),
+  symlink it: `sudo ln -s "$(which uvx)" /usr/local/bin/uvx`.
+- To pin a specific version, append `@<tag>` to the URL, e.g.
+  `git+ssh://git@github.com/trailofbits/hackerone-mcp.git@v0.1.0`.
+
+## Verifying the install
+
+After registering the server, ask your agent something like:
+
+> Get HackerOne report 12345 and summarize it.
+
+Or, from a terminal, exercise the entry point directly:
+
+```bash
+HACKERONE_API_USERNAME=... \
+HACKERONE_API_TOKEN=... \
+HACKERONE_PROGRAM_HANDLE=... \
+uvx --from git+ssh://git@github.com/trailofbits/hackerone-mcp.git hackerone-mcp --version
+```
+
+## Local development
+
+```bash
+git clone git@github.com:trailofbits/hackerone-mcp.git
+cd hackerone-mcp
+uv sync --dev
+uv run pytest
+uv run hackerone-mcp --version
+```
+
+To run the server against your local checkout from an MCP client, replace the
+`uvx --from git+...` argument with `uvx --from /path/to/hackerone-mcp hackerone-mcp`.
+
+## Security
+
+- Credentials are read from environment variables only — they are never logged
+  or persisted by the server.
+- All API requests go over HTTPS using the OS trust store.
+- Treat your API token as a secret with the same access level as your
+  HackerOne user account.
+
+## License
+
+AGPL-3.0-or-later. See [LICENSE](LICENSE).
