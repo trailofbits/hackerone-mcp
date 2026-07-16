@@ -28,7 +28,7 @@ classifiers = [
     "Topic :: Security",
 ]
 dependencies = [
-    "mcp>=1.25.0,<2",
+    "mcp>=1.28.1,<2",
 ]
 
 [project.urls]
